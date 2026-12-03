@@ -1,0 +1,16 @@
+{
+  "seed": 42,
+  "identity": "SHA256 of normalized inference features",
+  "test_set": {
+    "rows": 9738,
+    "sha256": "74b9fb3d8a04567b2c90660724d2004268e0faab64620233a9bbe829ae41247c"
+  },
+  "base_train": {
+    "rows": 10086,
+    "sha256": "178b2d02cb81fcc9a9940203477491ea3a94187381639163064af1cc514cc878"
+  },
+  "stream": {
+    "rows": 30176,
+    "sha256": "db38588785909676603ec02976251cc37b5510352d927b7d6901262076ec7b7d"
+  }
+}

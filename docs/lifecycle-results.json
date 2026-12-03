@@ -1,0 +1,18 @@
+{
+  "first_champion_created_without_workaround": true,
+  "real_version_payload_accepted": true,
+  "prediction_cycle_counts": [
+    300,
+    300
+  ],
+  "backlog_counts": [
+    10000,
+    10
+  ],
+  "total_predictions": 10610,
+  "artifact_proxy": "mlflow-artifacts",
+  "rejection_retains_champion_and_files": true,
+  "limits": "SQLite; direct task bodies with in-memory Airflow context; local webhook",
+  "failed_reload_preserves_model": true,
+  "local_webhook_receipts": 2
+}

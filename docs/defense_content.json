@@ -1,0 +1,24 @@
+{
+  "status_note": "DRAFT: update live acceptance and actual contributions before submitting.",
+  "pending_features": [
+    "Full Docker/PostgreSQL/Airflow scheduler acceptance: run on the demonstration laptop.",
+    "Grafana alerts, actual Teams delivery and nginx browser reports: verify live.",
+    "Main-branch GitHub Release and 15-minute rehearsal: complete and capture evidence."
+  ],
+  "local_evidence": "Local regression, first-champion, HTTP reload, rejection and backlog checks passed.",
+  "ownership_label": "Planned ownership - replace with each member's actual DSP 2 contribution",
+  "owners": [
+    {
+      "name": "Navya",
+      "role": "Quality monitoring, report hosting, alert destinations and defense preparation."
+    },
+    {
+      "name": "Siddharth",
+      "role": "Protected evaluation data, training/promotion, ML monitoring and registry tests."
+    },
+    {
+      "name": "Aditya",
+      "role": "GX validation, API/retry consistency, containers/database and integrated acceptance."
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+name: flight-delay-final
+
+# Flight Delay Prediction — complete stack (Defense 1 + Defense 2).
+#   docker compose up --build        (after: cp .env.example .env)
+#
+# One PostgreSQL server with three databases:
+#   ${POSTGRES_DB} (app data) · ${AIRFLOW_DB} (Airflow metadata) · ${MLFLOW_DB} (MLflow)
+
+x-airflow-common: &airflow-common
+  build: ./airflow
+  image: flight-delay/airflow:latest
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${AIRFLOW_DB:-airflow}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    # GX/ML imports are intentionally part of the DAG utility modules; allow
+    # the constrained local Docker environment enough time to import them.
+    AIRFLOW__CORE__DAGBAG_IMPORT_TIMEOUT: "120"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-change-me-secret-key}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-change-me-jwt-secret}
+    # ONE key shared by every Airflow container, otherwise Variables cannot be decrypted
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
+    # Airflow Connection used by PostgresHook (no credentials in the DAG code)
+    AIRFLOW_CONN_DSP_APP_DB: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    API_URL: http://api:8000
+    DATA_DIR: /opt/airflow/data
+    REPORTS_DIR: /opt/airflow/reports
+    REPORTS_BASE_URL: ${REPORTS_BASE_URL:-http://localhost:8085}
+    TEAMS_DATA_QUALITY_WEBHOOK: ${TEAMS_DATA_QUALITY_WEBHOOK:-}
+    TEAMS_ML_WEBHOOK: ${TEAMS_ML_WEBHOOK:-}
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-FlightDelayModel}
+    MLFLOW_MODEL_ALIAS: champion
+    TRAIN_MIN_NEW_ROWS: ${TRAIN_MIN_NEW_ROWS:-200}
+    TRAIN_MAX_INFERENCE_MS: ${TRAIN_MAX_INFERENCE_MS:-200}
+    TRAIN_REQUIRE_DRIFT: ${TRAIN_REQUIRE_DRIFT:-false}
+    TRAIN_DRIFT_THRESHOLD: ${TRAIN_DRIFT_THRESHOLD:-0.5}
+    GX_ANALYTICS_ENABLED: "false"
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags       # mounted: DAG changes need no rebuild
+    - ./airflow/logs:/opt/airflow/logs
+    - ./data:/opt/airflow/data
+    - ./reports:/opt/airflow/reports
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # One-shot job: creates the Airflow and MLflow databases on the same server.
+  db-init:
+    image: postgres:15
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      DATABASES: "${AIRFLOW_DB:-airflow} ${MLFLOW_DB:-mlflow}"
+    entrypoint: ["bash", "-ec"]
+    command:
+      - |
+        for name in $${DATABASES}; do
+          if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$${name}'" | grep -q 1; then
+            createdb "$${name}" && echo "created database $${name}"
+          fi
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  mlflow:
+    build: ./mlflow
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${MLFLOW_DB:-mlflow}
+      --serve-artifacts --artifacts-destination /mlflow/artifacts
+    volumes:
+      - mlflow_artifacts:/mlflow/artifacts
+    ports:
+      - "5000:5000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    build: ./model_service
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      MODEL_PATH: /app/models/model.pkl
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-FlightDelayModel}
+      MLFLOW_MODEL_ALIAS: champion
+    volumes:
+      - ./models:/app/models:ro
+    ports:
+      - "8000:8000"          # Swagger UI at /docs (demo of /reload-model)
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  webapp:
+    build: ./webapp
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    user: "0:0"
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs /opt/airflow/reports \
+                 /opt/airflow/data/raw_data /opt/airflow/data/good_data \
+                 /opt/airflow/data/bad_data /opt/airflow/data/archived_data
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs /opt/airflow/data /opt/airflow/reports
+        exec /entrypoint airflow version
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-apiserver:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Serves the Great Expectations Data Docs (links in the Teams alerts)
+  nginx:
+    build: ./nginx
+    volumes:
+      - ./reports:/usr/share/nginx/reports:ro
+    ports:
+      - "8085:80"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/json/data_quality.json
+      # read by the provisioning files
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TEAMS_DATA_QUALITY_WEBHOOK: ${TEAMS_DATA_QUALITY_WEBHOOK:-https://example.invalid/set-TEAMS_DATA_QUALITY_WEBHOOK}
+      TEAMS_ML_WEBHOOK: ${TEAMS_ML_WEBHOOK:-https://example.invalid/set-TEAMS_ML_WEBHOOK}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  mlflow_artifacts:
+  grafana_data:

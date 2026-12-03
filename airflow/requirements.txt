@@ -1,0 +1,13 @@
+# Extra libraries for the DAGs, installed WITH the official Airflow constraints
+# (see airflow/Dockerfile), so no version pins are needed here.
+
+# PostgresHook: the Airflow-native way to write ingestion stats to the app DB.
+apache-airflow-providers-postgres
+
+# FAB auth manager: classic username/password login + `airflow users create`.
+apache-airflow-providers-fab
+
+# Data handling and HTTP calls to the model API.
+pandas
+pyarrow
+requests

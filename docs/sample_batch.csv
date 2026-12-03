@@ -1,0 +1,7 @@
+airline,origin_airport,destination_airport,departure_hour,day_of_week,distance
+AA,JFK,LAX,22,3,2475
+DL,ATL,MCO,6,1,400
+UA,ORD,SFO,17,5,1846
+WN,DEN,LAS,9,7,628
+AS,SEA,SFO,14,2,679
+B6,BOS,MIA,11,4,1258

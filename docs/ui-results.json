@@ -1,0 +1,7 @@
+{
+  "single_prediction": "PASS: real API response displayed with features/probability/model version",
+  "batch_prediction": "PASS: simulated CSV upload -> real API -> two displayed rows",
+  "history": "PASS: actual persisted API rows displayed",
+  "history_invalid_range": "PASS: visible error without page exception",
+  "api_offline": "PASS: visible connection error without page exception"
+}

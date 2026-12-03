@@ -1,0 +1,13 @@
+# Loads the two dashboards of grafana/provisioning/dashboards/json (dashboards as code).
+apiVersion: 1
+
+providers:
+  - name: DSP dashboards
+    orgId: 1
+    folder: DSP
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

@@ -1,0 +1,171 @@
+# Grafana alert rules (2+ per dashboard). Each rule: SQL query (A) -> reduce (B) -> threshold (C).
+# The `channel` label routes the notification (see contact-points.yml).
+apiVersion: 1
+
+groups:
+  # ---------------------------------------------------------------- data quality
+  - orgId: 1
+    name: data-quality
+    folder: DSP
+    interval: 1m
+    rules:
+      - uid: dq-high-criticality
+        title: "Data quality: HIGH criticality file ingested"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: data-quality, severity: critical}
+        annotations:
+          summary: "{{ $$values.B }} file(s) with HIGH criticality in the last 5 minutes"
+          description: "Missing column or more than 50% invalid rows. Open the Data Docs link of the ingestion alert and the data-quality dashboard."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: dsp-postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: "SELECT COUNT(*) AS value FROM ingestion_stats WHERE criticality = 'high' AND created_at > now() - interval '5 minutes'"
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+      - uid: dq-invalid-rate
+        title: "Data quality: more than 30% invalid rows over the last 30 minutes"
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: data-quality, severity: warning}
+        annotations:
+          summary: "{{ printf \"%.1f\" $$values.B.Value }}% of the rows ingested in the last 30 minutes are invalid"
+          description: "The data source is degrading. Check which error categories increase on the data-quality dashboard."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1800, to: 0}
+            datasourceUid: dsp-postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: "SELECT 100.0 * SUM(invalid_rows) / NULLIF(SUM(total_rows), 0) AS value FROM ingestion_stats WHERE created_at > now() - interval '30 minutes'"
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [30]}}]
+
+  # ---------------------------------------------------------------- drift / predictions
+  - orgId: 1
+    name: drift-and-predictions
+    folder: DSP
+    interval: 1m
+    rules:
+      - uid: ml-distance-drift
+        title: "ML: DISTANCE drifted from the training baseline"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: ml, severity: warning}
+        annotations:
+          summary: "Serving mean DISTANCE is {{ printf \"%.2f\" $$values.B.Value }} baseline std away from the training mean (last 30 min)"
+          description: "Serving data no longer looks like the champion's training data. Consider retraining (training_dag)."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1800, to: 0}
+            datasourceUid: dsp-postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: "SELECT ABS(AVG(p.distance) - MAX(b.mean)) / NULLIF(MAX(b.std), 0) AS value FROM predictions p JOIN training_stats b ON b.is_baseline AND b.feature_name = 'DISTANCE' WHERE p.model_version = (SELECT model_name || ':v' || model_version || '@champion' FROM training_stats WHERE is_baseline LIMIT 1) AND p.created_at > now() - interval '30 minutes' HAVING COUNT(*) >= 20"
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0.5]}}]
+
+      - uid: ml-airline-drift
+        title: "ML: AIRLINE mix drifted from the training baseline"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: ml, severity: warning}
+        annotations:
+          summary: "Total variation distance of the airline mix = {{ printf \"%.2f\" $$values.B.Value }} (last 30 min)"
+          description: "The categories seen in production differ from the training data."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1800, to: 0}
+            datasourceUid: dsp-postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: "WITH base AS (SELECT d.key AS airline, d.value::float AS share FROM training_stats, jsonb_each_text(distribution::jsonb) d WHERE is_baseline AND feature_name = 'AIRLINE'), serving AS (SELECT airline, COUNT(*)::float / SUM(COUNT(*)) OVER () AS share FROM predictions WHERE model_version = (SELECT model_name || ':v' || model_version || '@champion' FROM training_stats WHERE is_baseline LIMIT 1) AND created_at > now() - interval '30 minutes' GROUP BY airline HAVING (SELECT COUNT(*) FROM predictions WHERE model_version = (SELECT model_name || ':v' || model_version || '@champion' FROM training_stats WHERE is_baseline LIMIT 1) AND created_at > now() - interval '30 minutes') >= 20) SELECT 0.5 * SUM(ABS(COALESCE(s.share, 0) - COALESCE(b.share, 0))) AS value FROM base b FULL OUTER JOIN serving s ON s.airline = b.airline WHERE EXISTS (SELECT 1 FROM serving) AND EXISTS (SELECT 1 FROM base)"
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0.3]}}]
+
+      - uid: ml-constant-predictions
+        title: "ML: model outputs (almost) constant predictions"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: ml, severity: critical}
+        annotations:
+          summary: "Std of the predicted probabilities over the last 20 minutes is {{ printf \"%.4f\" $$values.B.Value }}"
+          description: "The model gives the same answer to every flight: broken model version or broken feature feed. Check /health and the last promotion in MLflow."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: dsp-postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: "SELECT STDDEV_POP(probability) AS value FROM predictions WHERE model_version = (SELECT model_name || ':v' || model_version || '@champion' FROM training_stats WHERE is_baseline LIMIT 1) AND created_at > now() - interval '20 minutes' HAVING COUNT(*) >= 20"
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: lt, params: [0.01]}}]

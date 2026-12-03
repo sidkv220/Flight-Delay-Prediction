@@ -1,0 +1,22 @@
+{
+  "source": "data/training/base_train.csv",
+  "rows": 10086,
+  "model_sha256": "b56594cc0e2fe10dd7e32e148a3cd4b20fde199576396b6a5a118d757836fd91",
+  "source_sha256": "178b2d02cb81fcc9a9940203477491ea3a94187381639163064af1cc514cc878",
+  "sklearn_version": "1.6.1",
+  "accuracy": 0.6848364717542121,
+  "roc_auc": 0.6642868401840627,
+  "f1": 0.4,
+  "recall": 0.45493562231759654,
+  "precision": 0.3569023569023569,
+  "primary_metric": "f1",
+  "reason": "Class weighting chosen from base-data imbalance; no holdout tuning",
+  "majority_accuracy": 0.7690782953419227,
+  "model_params": {
+    "n_estimators": 50,
+    "max_depth": 12,
+    "min_samples_leaf": 5,
+    "class_weight": "balanced_subsample",
+    "random_state": 42
+  }
+}

@@ -1,0 +1,34 @@
+# Siddharth - exact repository paths
+
+- `airflow/dags/training_dag.py`
+- `airflow/dags/utils/dataset.py`
+- `airflow/dags/utils/training.py`
+- `data/raw/flights_clean.csv`
+- `data/training/base_train.csv`
+- `data/training/manifest.json`
+- `data/training/test_set.csv`
+- `grafana/provisioning/alerting/alert-rules.yml`
+- `grafana/provisioning/dashboards/json/drift_predictions.json`
+- `mlflow/Dockerfile`
+- `model_service/.dockerignore`
+- `model_service/Dockerfile`
+- `model_service/app/__init__.py`
+- `model_service/app/database.py`
+- `model_service/app/main.py`
+- `model_service/app/model_loader.py`
+- `model_service/app/models.py`
+- `model_service/app/schemas.py`
+- `model_service/requirements.txt`
+- `models/model.metadata.json`
+- `models/model.pkl`
+- `requirements-integration.txt`
+- `scripts/prepare_dataset.py`
+- `scripts/preprocess_and_train.py`
+- `scripts/split_dataset.py`
+- `scripts/verify_lifecycle.py`
+- `scripts/verify_registry.py`
+- `team/Siddharth/FILES.md`
+- `team/Siddharth/TASKS.md`
+- `tests/integration/lifecycle_worker.py`
+- `tests/test_api.py`
+- `tests/test_training.py`

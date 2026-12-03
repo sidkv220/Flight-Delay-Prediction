@@ -1,0 +1,41 @@
+# Teams contact points and routing of the Grafana alerts.
+#   label channel=data-quality -> Teams channel "Data Quality Alerts"
+#   label channel=ml           -> Teams channel "ML Alerts"
+# The webhook URLs come from .env (TEAMS_DATA_QUALITY_WEBHOOK / TEAMS_ML_WEBHOOK).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Teams - Data Quality Alerts
+    receivers:
+      - uid: teams-data-quality
+        type: teams
+        settings:
+          url: ${TEAMS_DATA_QUALITY_WEBHOOK}
+          title: '{{ template "default.title" . }}'
+        disableResolveMessage: false
+
+  - orgId: 1
+    name: Teams - ML Alerts
+    receivers:
+      - uid: teams-ml
+        type: teams
+        settings:
+          url: ${TEAMS_ML_WEBHOOK}
+          title: '{{ template "default.title" . }}'
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: Teams - ML Alerts
+    group_by: ["grafana_folder", "alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      - receiver: Teams - Data Quality Alerts
+        object_matchers:
+          - ["channel", "=", "data-quality"]
+      - receiver: Teams - ML Alerts
+        object_matchers:
+          - ["channel", "=", "ml"]
